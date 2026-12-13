@@ -63,3 +63,9 @@ and what was reviewed or changed by hand.
 
 **Reviewed / changed by hand:**
 - _To fill in._
+
+## Step 3 – JWKS endpoint
+
+**Generated:** `JwksController` (`GET /.well-known/jwks.json`, public, `application/jwk-set+json`), security rule allowing only `GET` on it, tests for its content, missing private fields and read-only access. Passed on the first run.
+
+**Decision:** skipped the RFC 8414 metadata endpoint; the resource server is configured with the JWKS URL and issuer directly.

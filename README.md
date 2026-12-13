@@ -54,7 +54,7 @@ curl -s -u demo-client:demo-secret \
 - [x] Step 0 – Project setup
 - [x] Step 1 – Signing keys (auth server)
 - [x] Step 2 – Token endpoint
-- [ ] Step 3 – JWKS endpoint
+- [x] Step 3 – JWKS endpoint
 - [ ] Step 4 – Resource server validation and `/hello`
 - [ ] Step 5 – Key rotation
 - [ ] Step 6 – Security tests
@@ -89,3 +89,9 @@ curl -s -u demo-client:demo-secret \
 - `subject` must match `^[A-Za-z0-9._@-]{1,64}$`. That blocks CR/LF (log forging), markup and oversized values. Every bad request gets the same `invalid_request` error that echoes nothing back.
 - Security filter chain: stateless, no CSRF (no cookies), no form login. **Everything not explicitly allowed is denied.**
 - **Not done here:** rate limiting / lockout on the token endpoint (would use Bucket4j or a gateway), and HTTPS. HTTP Basic sends the secret on every call, so production needs TLS.
+
+### JWKS endpoint (step 3)
+
+- `GET /.well-known/jwks.json` (public, no authentication) returns the JWK Set (RFC 7517) as `application/jwk-set+json`: the active key and any retired keys, **public parts only**.
+- It's the only way the resource server learns about keys, so a new key reaches it without any config change or restart.
+- An OAuth metadata document (RFC 8414 `/.well-known/oauth-authorization-server`) was left out on purpose: the resource server is configured with the JWKS URL and issuer directly, and an authorization-server metadata document without an authorization endpoint would be misleading.
