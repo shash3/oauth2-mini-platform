@@ -69,3 +69,13 @@ and what was reviewed or changed by hand.
 **Generated:** `JwksController` (`GET /.well-known/jwks.json`, public, `application/jwk-set+json`), security rule allowing only `GET` on it, tests for its content, missing private fields and read-only access. Passed on the first run.
 
 **Decision:** skipped the RFC 8414 metadata endpoint; the resource server is configured with the JWKS URL and issuer directly.
+
+## Step 4 – Resource server
+
+**Generated:** `JwtValidationProperties`, `JwtDecoderConfig` (Nimbus `JWKSourceBuilder` with cache, rate limit, timeouts, size limit; `NimbusJwtDecoder` pinned to RS256; `createAtJwtValidator()` with issuer, audience and 30 s skew), `OpaqueBearerTokenEntryPoint`, `SecurityConfig` (deny by default, `SCOPE_hello.read`), `HelloController`. Test helpers: `JwksTestServer` (JDK `HttpServer`, no extra dependency) and `TestTokens` (Nimbus token builder for valid and malicious tokens).
+
+**Checked in the library source before writing it:**
+- `NimbusJwtDecoder.withJwkSource()` doesn't verify `typ`, so `at+jwt` must be enforced by a validator.
+- Spring's `withJwkSetUri()` refetches on an unknown `kid` without rate limiting, so I used Nimbus `JWKSourceBuilder` directly to get caching *and* a rate limit.
+
+**Fixed after the first test run:** a test expected no `error_description` on a 403. Spring's `insufficient_scope` description is a fixed sentence that reveals nothing, so the test now checks the error code instead.

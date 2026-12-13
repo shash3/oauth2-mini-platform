@@ -1,5 +1,5 @@
 server:
-  port: 8081
+  port: ${SERVER_PORT:8081}
   error:
     include-stacktrace: never
     include-message: never
@@ -8,10 +8,15 @@ server:
 spring:
   application:
     name: resource-server
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          # The only place the resource server learns about signing keys.
-          # Fetched lazily on the first token, so the auth server need not be up at startup.
-          jwk-set-uri: ${AUTH_SERVER_URL:http://localhost:9000}/.well-known/jwks.json
+
+resource-server:
+  jwt:
+    # The only place this server learns about signing keys. Fetched on the first
+    # token, so the auth server need not be up when this server starts.
+    jwk-set-uri: ${AUTH_SERVER_URL:http://localhost:9000}/.well-known/jwks.json
+    issuer: ${AUTH_ISSUER:http://localhost:9000}
+    audience: hello-api
+    clock-skew: 30s
+    jwks-cache-ttl: 5m
+    jwks-min-refresh-interval: 10s
+    jwks-timeout: 2s

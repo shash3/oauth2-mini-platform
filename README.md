@@ -49,13 +49,23 @@ curl -s -u demo-client:demo-secret \
 {"access_token":"eyJ...","token_type":"Bearer","expires_in":300,"scope":"hello.read"}
 ```
 
+## Call the protected endpoint
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello
+```
+
+```json
+{"message":"Hello, Demo!"}
+```
+
 ## Status
 
 - [x] Step 0 – Project setup
 - [x] Step 1 – Signing keys (auth server)
 - [x] Step 2 – Token endpoint
 - [x] Step 3 – JWKS endpoint
-- [ ] Step 4 – Resource server validation and `/hello`
+- [x] Step 4 – Resource server validation and `/hello`
 - [ ] Step 5 – Key rotation
 - [ ] Step 6 – Security tests
 - [ ] Step 7 – Postman collection and design notes
@@ -95,3 +105,25 @@ curl -s -u demo-client:demo-secret \
 - `GET /.well-known/jwks.json` (public, no authentication) returns the JWK Set (RFC 7517) as `application/jwk-set+json`: the active key and any retired keys, **public parts only**.
 - It's the only way the resource server learns about keys, so a new key reaches it without any config change or restart.
 - An OAuth metadata document (RFC 8414 `/.well-known/oauth-authorization-server`) was left out on purpose: the resource server is configured with the JWKS URL and issuer directly, and an authorization-server metadata document without an authorization endpoint would be misleading.
+
+### Resource server (step 4)
+
+`GET /hello` needs a valid access token with the `hello.read` scope. `JwtDecoderConfig` accepts a token only if **all** of these hold:
+
+1. **Signed with RS256.** The algorithm is fixed in config, never taken from the token, which blocks `alg: none` and RS256→HS256 confusion.
+2. **The signature verifies with a key from the configured JWKS URL**, picked by `kid`. `jku`/`x5u` headers pointing elsewhere are ignored.
+3. **It's an RFC 9068 access token:** `typ: at+jwt`, with `sub`, `iat`, `jti`, `client_id` present (Spring Security's `JwtValidators.createAtJwtValidator()`).
+4. **`iss` and `aud` match** this server's config, so tokens meant for another API are refused.
+5. **`exp` / `nbf` hold**, with 30 s clock skew (instead of Spring's default 60 s).
+
+Fetching keys (Nimbus `JWKSourceBuilder`):
+- Lazy: the auth server doesn't need to be up when the resource server starts.
+- Cached for 5 min. A token with an **unknown `kid` triggers one refetch**, which is how a rotated key is picked up.
+- Refetches are **rate-limited** (at most one per 10 s), so a flood of tokens with made-up `kid`s can't be turned into a flood of requests to the auth server.
+- 2 s timeouts and a 50 KB size limit on the JWKS response.
+
+Error responses:
+- No token → `401`, `WWW-Authenticate: Bearer`.
+- Bad token → `401`, `WWW-Authenticate: Bearer error="invalid_token"` and **nothing else**. Spring's default would add the reason (`Jwt expired at …`, `no matching key(s) found`), telling an attacker which check a forged token failed. The reason is logged server-side; the token never is.
+- Valid token, wrong scope → `403`, `error="insufficient_scope"`.
+- Tokens are only read from the `Authorization` header, never the query string (where they'd end up in access logs).
