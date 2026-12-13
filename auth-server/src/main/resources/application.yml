@@ -1,5 +1,5 @@
 server:
-  port: 9000
+  port: ${SERVER_PORT:9000}
   error:
     # Never leak internals (stack traces, exception messages) in error responses.
     include-stacktrace: never
@@ -13,3 +13,21 @@ spring:
 auth:
   signing-keys:
     rsa-key-size: 2048
+
+  token:
+    issuer: ${AUTH_ISSUER:http://localhost:9000}
+    audience: hello-api
+    ttl: 5m
+    scope: hello.read
+
+  security:
+    # DEMO CREDENTIALS. Only BCrypt hashes are stored here; the plain-text secrets are
+    # listed in the README for the demo. Override them with environment variables, e.g.
+    # AUTH_SECURITY_CLIENTS_0_SECRET, for anything beyond a local demo.
+    clients:
+      - id: demo-client
+        secret: "{bcrypt}$2a$12$.p.3ezZfirOJzgiU0xzcw.Yrh9jgdc4DLjjrUS7YDGeDb/vC.Le3G"   # demo-secret
+        roles: [CLIENT]
+      - id: admin
+        secret: "{bcrypt}$2a$12$FpxWefARqq4zHv//0vq7MexOSFTe.KAn4KIhe2SKp7JzIJYWMC4ei"   # admin-secret
+        roles: [ADMIN]

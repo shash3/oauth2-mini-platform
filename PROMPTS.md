@@ -44,3 +44,22 @@ and what was reviewed or changed by hand.
 
 **Reviewed / changed by hand:**
 - _To fill in._
+
+## Step 2 – Token endpoint
+
+**Prompt (summary):** "push after every step and keep going until the end".
+
+**Generated:** `TokenService` (RFC 9068 claims, `typ: at+jwt`), `TokenController` (`POST /oauth2/token`, RFC 6749 response, `no-store`), `TokenRequest` (subject pattern), `OAuthErrorHandler` (generic `invalid_request`), `ClientProperties` + `SecurityConfig` (HTTP Basic clients with BCrypt secrets, roles `CLIENT`/`ADMIN`, deny by default, stateless). Tests for claims, client authentication, bad subjects (CR/LF, markup, too long, malformed JSON) and the startup check on plain-text secrets.
+
+**Decisions:**
+- Added client authentication although the brief doesn't require it: a token endpoint that anyone can call mints tokens for any subject.
+- `typ: at+jwt` so the resource server can reject JWTs that aren't access tokens.
+
+**Fixed after the first test run (bugs in the generated tests):**
+- A `not(containsString("script"))` check also matched the word "description".
+- `JwtValidators.createDefaultWithValidators()` rejects an empty list.
+- Spring Security 7's default `NimbusJwtDecoder` validator requires `typ: JWT` and rejected our `at+jwt` tokens. The test now validates with `JwtValidators.createAtJwtValidator()`, which the resource server will use as well.
+- The startup check test ran without a web server, so the security config couldn't load.
+
+**Reviewed / changed by hand:**
+- _To fill in._

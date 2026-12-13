@@ -27,11 +27,33 @@ The resource server also accepts tokens signed with a **new key** (simulated key
 ./mvnw -pl resource-server spring-boot:run
 ```
 
+## Demo credentials
+
+Local demo only. The config stores **BCrypt hashes**, never these plain-text values; override them with environment variables (e.g. `AUTH_SECURITY_CLIENTS_0_SECRET`) for anything else.
+
+| Client id | Secret | Role | Can |
+|---|---|---|---|
+| `demo-client` | `demo-secret` | `CLIENT` | request access tokens |
+| `admin` | `admin-secret` | `ADMIN` | rotate signing keys |
+
+## Get a token
+
+```bash
+curl -s -u demo-client:demo-secret \
+  -H 'Content-Type: application/json' \
+  -d '{"subject":"Demo"}' \
+  http://localhost:9000/oauth2/token
+```
+
+```json
+{"access_token":"eyJ...","token_type":"Bearer","expires_in":300,"scope":"hello.read"}
+```
+
 ## Status
 
 - [x] Step 0 – Project setup
 - [x] Step 1 – Signing keys (auth server)
-- [ ] Step 2 – Token endpoint
+- [x] Step 2 – Token endpoint
 - [ ] Step 3 – JWKS endpoint
 - [ ] Step 4 – Resource server validation and `/hello`
 - [ ] Step 5 – Key rotation
@@ -56,3 +78,14 @@ The resource server also accepts tokens signed with a **new key** (simulated key
 - The `JwtEncoder` is given a key source that only offers the active key, so it can never sign with a retired one.
 - The published key set is built with `toPublicJWKSet()`; a test checks the private RSA fields (`d`, `p`, `q`, `dp`, `dq`, `qi`) never appear.
 - **Known limitation:** keys live in memory and are regenerated on restart, which invalidates earlier tokens. Production would load them from a keystore, a KMS or an HSM.
+
+### Token endpoint (step 2)
+
+- `POST /oauth2/token` with a JSON body `{"subject": "..."}`. The caller is an **OAuth client authenticated with HTTP Basic**; without that, anyone could mint a token for any subject.
+- Client secrets are stored as **BCrypt** hashes (cost 12). Startup fails if a secret is not a `{bcrypt}` hash, so plain text can't slip into the config. Unknown clients go through the same password check as known ones, so response timing doesn't reveal which client ids exist.
+- `admin` has only the `ADMIN` role and **cannot** request tokens: least privilege.
+- The token follows **RFC 9068** (JWT access tokens): header `typ: at+jwt`, claims `iss`, `sub`, `aud`, `iat`, `nbf`, `exp` (5 min), `jti` (random UUID), `client_id`, `scope`.
+- The response follows **RFC 6749 §5.1**, including `Cache-Control: no-store` and `Pragma: no-cache`.
+- `subject` must match `^[A-Za-z0-9._@-]{1,64}$`. That blocks CR/LF (log forging), markup and oversized values. Every bad request gets the same `invalid_request` error that echoes nothing back.
+- Security filter chain: stateless, no CSRF (no cookies), no form login. **Everything not explicitly allowed is denied.**
+- **Not done here:** rate limiting / lockout on the token endpoint (would use Bucket4j or a gateway), and HTTPS. HTTP Basic sends the secret on every call, so production needs TLS.
