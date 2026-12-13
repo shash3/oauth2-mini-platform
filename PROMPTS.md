@@ -95,3 +95,16 @@ and what was reviewed or changed by hand.
 **Real bug found by these tests (in the step 4 code):** with the rate limit reached, an unknown `kid` made Nimbus throw `RateLimitReachedException`; Spring maps that to `AuthenticationServiceException`, i.e. a **500**. Fixed with a small `JWKSource` wrapper that treats it as "no matching key" → 401.
 
 **Fixed in the generated test:** the "expired but within clock skew" token had `exp` before `iat`, which Spring rightly rejects ("expiresAt must be after issuedAt").
+
+## Step 7 – End-to-end demo, Postman, README
+
+**Generated:** `scripts/demo.sh` (curl + jq: token → `/hello` → rotate → new token → old and new tokens → second rotation → removed key refused; exits non-zero on any unexpected status), the Postman collection (11 requests with test scripts, tokens passed through collection variables), and the final README (quick start, sequence diagram, endpoints, design notes, production gaps).
+
+**Verified live, not just in tests:** both jars started on spare ports (9000 and 8081 were taken by other apps on my machine) and `demo.sh` passed end to end, twice. Checked the server logs: rotations audit-logged with the admin name, rejections logged with a reason, **no token anywhere in the logs**. Also checked that the README's `./mvnw -pl auth-server spring-boot:run` works from the root.
+
+**Corrected a wrong claim in my own docs:** I had written that the resource server refetches keys "at most once per 10 s". The live run contradicted it (two fetches about 1 s apart both went through). The bytecode of Nimbus's `RateLimitedJWKSetSource` showed it allows **two** fetches per window. Fixed the README, the property javadoc and the demo script.
+
+**Not verified:** the Postman collection was generated and checked as valid JSON, but not run inside Postman. `demo.sh` covers the same flow.
+
+**Reviewed / changed by hand:**
+- _To fill in._

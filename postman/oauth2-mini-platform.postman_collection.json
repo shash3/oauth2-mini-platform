@@ -1,0 +1,562 @@
+{
+  "info": {
+    "name": "oauth2-mini-platform",
+    "description": "Run in order (Collection Runner works). Starts both servers first: see README. Step 6 rotates the auth server's signing key; step 8 shows the resource server accepting the new key without a restart.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Published keys (JWKS)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{authUrl}}/.well-known/jwks.json",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            ".well-known",
+            "jwks.json"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 with public keys only', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const keys = pm.response.json().keys;",
+              "  pm.expect(keys).to.be.an('array').that.is.not.empty;",
+              "  keys.forEach(k => ['d','p','q','dp','dq','qi'].forEach(f => pm.expect(k).to.not.have.property(f)));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Get a token (demo-client)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "{{clientId}}",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "{{clientSecret}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"subject\": \"{{subject}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{authUrl}}/oauth2/token",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            "oauth2",
+            "token"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const kidOf = t => JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).kid;",
+              "pm.test('200 with a Bearer token, not cacheable', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.token_type).to.eql('Bearer');",
+              "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+              "  pm.collectionVariables.set('token1', body.access_token);",
+              "  pm.collectionVariables.set('kid1', kidOf(body.access_token));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2b. Get a token with a wrong secret → 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "{{clientId}}",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "wrong-secret",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"subject\": \"{{subject}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{authUrl}}/oauth2/token",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            "oauth2",
+            "token"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2c. Get a token with an invalid subject → 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "{{clientId}}",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "{{clientSecret}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"subject\": \"Demo\\r\\nINFO forged log line\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{authUrl}}/oauth2/token",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            "oauth2",
+            "token"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 invalid_request', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().error).to.eql('invalid_request');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Hello with the token",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token1}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{rsUrl}}/hello",
+          "host": [
+            "{{rsUrl}}"
+          ],
+          "path": [
+            "hello"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 Hello, <subject>!', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().message).to.eql('Hello, ' + pm.collectionVariables.get('subject') + '!');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Hello without a token → 401",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": {
+          "raw": "{{rsUrl}}/hello",
+          "host": [
+            "{{rsUrl}}"
+          ],
+          "path": [
+            "hello"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401 with a Bearer challenge', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.eql('Bearer');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Hello with a forged token → 401",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{rsUrl}}/hello",
+          "host": [
+            "{{rsUrl}}"
+          ],
+          "path": [
+            "hello"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401 invalid_token, no details', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.eql('Bearer error=\"invalid_token\"');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Rotate the signing key (admin)",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "{{adminId}}",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "{{adminSecret}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{authUrl}}/admin/keys/rotate",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            "admin",
+            "keys",
+            "rotate"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 with a new active key', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.active_kid).to.not.eql(body.previous_kid);",
+              "  pm.collectionVariables.set('kid2', body.active_kid);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Get a token after rotation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "{{clientId}}",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "{{clientSecret}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"subject\": \"{{subject}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{authUrl}}/oauth2/token",
+          "host": [
+            "{{authUrl}}"
+          ],
+          "path": [
+            "oauth2",
+            "token"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const kidOf = t => JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).kid;",
+              "pm.test('signed with the new key', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const token = pm.response.json().access_token;",
+              "  pm.expect(kidOf(token)).to.eql(pm.collectionVariables.get('kid2'));",
+              "  pm.collectionVariables.set('token2', token);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Hello with the new-key token",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token2}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{rsUrl}}/hello",
+          "host": [
+            "{{rsUrl}}"
+          ],
+          "path": [
+            "hello"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200: resource server fetched the new key by itself', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Hello with the pre-rotation token",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token1}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{rsUrl}}/hello",
+          "host": [
+            "{{rsUrl}}"
+          ],
+          "path": [
+            "hello"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200: previous key still published', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "authUrl",
+      "value": "http://localhost:9000"
+    },
+    {
+      "key": "rsUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "subject",
+      "value": "Demo"
+    },
+    {
+      "key": "clientId",
+      "value": "demo-client"
+    },
+    {
+      "key": "clientSecret",
+      "value": "demo-secret"
+    },
+    {
+      "key": "adminId",
+      "value": "admin"
+    },
+    {
+      "key": "adminSecret",
+      "value": "admin-secret"
+    },
+    {
+      "key": "token1",
+      "value": ""
+    },
+    {
+      "key": "kid1",
+      "value": ""
+    },
+    {
+      "key": "token2",
+      "value": ""
+    },
+    {
+      "key": "kid2",
+      "value": ""
+    }
+  ]
+}

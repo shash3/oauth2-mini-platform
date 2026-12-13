@@ -20,9 +20,10 @@ import java.time.Duration;
  * @param audience               required {@code aud} value: this API's own name
  * @param clockSkew              tolerance for clock differences on {@code exp}/{@code nbf}
  * @param jwksCacheTtl           how long fetched keys are reused before fetching again
- * @param jwksMinRefreshInterval minimum time between two fetches. A token with an unknown
- *                               {@code kid} triggers a fetch; this stops a flood of such
- *                               tokens from turning into a flood of requests to the auth server
+ * @param jwksMinRefreshInterval rate-limit window for fetching keys: Nimbus allows at most two
+ *                               fetches per window. A token with an unknown {@code kid}
+ *                               triggers a fetch; this stops a flood of such tokens from
+ *                               turning into a flood of requests to the auth server
  * @param jwksTimeout            connect and read timeout for fetching keys
  */
 @Validated

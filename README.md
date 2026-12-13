@@ -1,33 +1,58 @@
 # oauth2-mini-platform
 
-A minimal OAuth 2.0 platform with two Spring Boot services:
+A minimal OAuth 2.0 platform in **Java 21 / Spring Boot 4.1 / Spring Security 7**, made of two REST APIs:
 
-| Module | Port | Role |
+| Module | Default port | Role |
 |---|---|---|
-| `auth-server` | 9000 | Issues signed JWT access tokens (RS256) and publishes its public keys as a JWK Set |
-| `resource-server` | 8081 | Exposes a protected `GET /hello` endpoint and validates bearer JWTs against the auth server's JWK Set |
+| `auth-server` | 9000 | Issues signed JWT access tokens (RS256, RFC 9068) to authenticated clients and publishes its public keys as a JWK Set |
+| `resource-server` | 8081 | Exposes a protected `GET /hello` and validates every bearer token against the auth server's JWK Set |
 
-The resource server also accepts tokens signed with a **new key** (simulated key rotation) without being restarted or reconfigured.
+The resource server also accepts tokens signed with a **brand-new key** after a (simulated) key rotation, without a restart or a config change.
 
-## Requirements
-
-- JDK 21+
-- No Maven install needed: the Maven wrapper (`./mvnw`) downloads Maven 3.9 on first use
-
-## Build and test
-
-```bash
-./mvnw verify
+```mermaid
+sequenceDiagram
+    participant C as Client (Postman / curl)
+    participant AS as auth-server :9000
+    participant RS as resource-server :8081
+    C->>AS: POST /oauth2/token (HTTP Basic client auth) {"subject":"Demo"}
+    AS-->>C: access_token (JWT, header kid=K1)
+    C->>RS: GET /hello (Authorization: Bearer ...)
+    RS->>AS: GET /.well-known/jwks.json (first time, then cached)
+    RS-->>C: 200 {"message":"Hello, Demo!"}
+    Note over AS: admin: POST /admin/keys/rotate → new key K2, K1 retired but still published
+    C->>AS: POST /oauth2/token
+    AS-->>C: access_token (kid=K2)
+    C->>RS: GET /hello (token signed with K2)
+    RS->>AS: unknown kid K2 → refetch JWKS (rate-limited)
+    RS-->>C: 200
 ```
 
-## Run
+## Quick start
+
+Requirements: **JDK 21+**. No Maven install needed: `./mvnw` downloads Maven 3.9 on first use. `curl` and `jq` for the demo script.
 
 ```bash
-./mvnw -pl auth-server spring-boot:run
-./mvnw -pl resource-server spring-boot:run
+./mvnw verify                                    # build + all tests
+./mvnw -pl auth-server spring-boot:run           # terminal 1
+./mvnw -pl resource-server spring-boot:run       # terminal 2
+scripts/demo.sh                                  # terminal 3: the whole flow, end to end
 ```
 
-## Demo credentials
+Ports and URLs come from environment variables, e.g. if 9000/8081 are taken:
+
+```bash
+SERVER_PORT=9001 AUTH_ISSUER=http://localhost:9001 ./mvnw -pl auth-server spring-boot:run
+SERVER_PORT=8082 AUTH_SERVER_URL=http://localhost:9001 AUTH_ISSUER=http://localhost:9001 ./mvnw -pl resource-server spring-boot:run
+AUTH_URL=http://localhost:9001 RS_URL=http://localhost:8082 scripts/demo.sh
+```
+
+`AUTH_ISSUER` must be the same on both servers: the auth server writes it into `iss` and the resource server requires it.
+
+### Postman
+
+Import [`postman/oauth2-mini-platform.postman_collection.json`](postman/oauth2-mini-platform.postman_collection.json) and run it in order (the Collection Runner works). Every request has test scripts, and tokens are passed between requests through collection variables. Change `authUrl` / `rsUrl` in the collection variables if you use other ports.
+
+### Demo credentials
 
 Local demo only. The config stores **BCrypt hashes**, never these plain-text values; override them with environment variables (e.g. `AUTH_SECURITY_CLIENTS_0_SECRET`) for anything else.
 
@@ -36,58 +61,49 @@ Local demo only. The config stores **BCrypt hashes**, never these plain-text val
 | `demo-client` | `demo-secret` | `CLIENT` | request access tokens |
 | `admin` | `admin-secret` | `ADMIN` | rotate signing keys |
 
-## Get a token
+## Endpoints
+
+| Server | Method & path | Auth | Purpose |
+|---|---|---|---|
+| auth | `POST /oauth2/token` | HTTP Basic, role `CLIENT` | Body `{"subject":"Demo"}` → `{"access_token","token_type":"Bearer","expires_in":300,"scope":"hello.read"}` |
+| auth | `GET /.well-known/jwks.json` | public | Public signing keys (JWK Set) |
+| auth | `POST /admin/keys/rotate` | HTTP Basic, role `ADMIN` | New active key; previous one retired but still published |
+| resource | `GET /hello` | Bearer token with scope `hello.read` | `{"message":"Hello, <sub>!"}` |
+
+Everything else is denied on both servers.
 
 ```bash
-curl -s -u demo-client:demo-secret \
-  -H 'Content-Type: application/json' \
-  -d '{"subject":"Demo"}' \
-  http://localhost:9000/oauth2/token
+TOKEN=$(curl -s -u demo-client:demo-secret -H 'Content-Type: application/json' \
+  -d '{"subject":"Demo"}' http://localhost:9000/oauth2/token | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello        # {"message":"Hello, Demo!"}
+curl -s -X POST -u admin:admin-secret http://localhost:9000/admin/keys/rotate | jq
 ```
 
-```json
-{"access_token":"eyJ...","token_type":"Bearer","expires_in":300,"scope":"hello.read"}
+## Project layout
+
+```
+auth-server/
+  keys/      RsaKeyFactory, SigningKeyManager (active + retired keys), KeyRotation
+  token/     TokenController, TokenService (RFC 9068 claims), request/response records
+  jwks/      JwksController
+  admin/     KeyRotationController
+  security/  SecurityConfig (HTTP Basic clients, deny by default), ClientProperties
+resource-server/
+  security/  JwtDecoderConfig (key fetching + validation), SecurityConfig, OpaqueBearerTokenEntryPoint
+  hello/     HelloController
+  test/…/security/AttackTokensTest, KeyRotationTest, JwksRefetchRateLimitTest
+scripts/demo.sh                 end-to-end demo / smoke test
+postman/                        Postman collection
+PROMPTS.md                      how AI was used: prompts, decisions, what was fixed
 ```
 
-## Call the protected endpoint
+## Tech choices
 
-```bash
-curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello
-```
-
-```json
-{"message":"Hello, Demo!"}
-```
-
-## Rotate the signing key
-
-```bash
-curl -s -X POST -u admin:admin-secret http://localhost:9000/admin/keys/rotate
-```
-
-```json
-{"active_kid":"7_I-uZ…","previous_kid":"bQv5SY…","retired_kids":["bQv5SY…"],"removed_kids":[]}
-```
-
-Tokens issued before the rotation keep working (the previous key stays published). New tokens are signed with the new key, and the resource server accepts them **without a restart or config change**.
-
-## Status
-
-- [x] Step 0 – Project setup
-- [x] Step 1 – Signing keys (auth server)
-- [x] Step 2 – Token endpoint
-- [x] Step 3 – JWKS endpoint
-- [x] Step 4 – Resource server validation and `/hello`
-- [x] Step 5 – Key rotation
-- [x] Step 6 – Security tests
-- [ ] Step 7 – Postman collection and design notes
-
-## Tech stack
-
-- Java 21, Spring Boot 4.1, Spring Security 7
-- Token signing: Spring Security `NimbusJwtEncoder` (Nimbus JOSE+JWT)
-- Token validation: Spring Security OAuth2 Resource Server (`NimbusJwtDecoder`)
-- Keys: JDK `KeyPairGenerator` / `SecureRandom`, no hand-rolled crypto
+- **Spring Security's `NimbusJwtEncoder` / `NimbusJwtDecoder`** (Nimbus JOSE+JWT underneath): no hand-written crypto or JWT parsing.
+- **RS256** (asymmetric): the resource server only ever holds public keys and can't mint tokens.
+- **JDK `KeyPairGenerator` + `SecureRandom`** for keys.
+- **No Spring Authorization Server:** its clients, consent, grant types and OIDC are far more than the brief asks; a small token endpoint on top of `JwtEncoder` keeps every line explainable.
+- **Java 21 / Boot 4.1:** Java 8 would force Spring Boot 2.7, which is out of open-source support, a poor fit for a security project.
 
 ## Design notes
 
@@ -131,7 +147,7 @@ Tokens issued before the rotation keep working (the previous key stays published
 Fetching keys (Nimbus `JWKSourceBuilder`):
 - Lazy: the auth server doesn't need to be up when the resource server starts.
 - Cached for 5 min. A token with an **unknown `kid` triggers one refetch**, which is how a rotated key is picked up.
-- Refetches are **rate-limited** (at most one per 10 s), so a flood of tokens with made-up `kid`s can't be turned into a flood of requests to the auth server.
+- Fetches are **rate-limited**: Nimbus allows at most **two fetches per 10 s window** (the one that opens the window plus one more), so a flood of tokens with made-up `kid`s can't be turned into a flood of requests to the auth server.
 - 2 s timeouts and a 50 KB size limit on the JWKS response.
 
 Error responses:
@@ -184,3 +200,15 @@ Also tested: a token expired 10 s ago is still accepted (within skew), and a rej
 **A real bug these tests caught:** when the refetch rate limit was hit, Nimbus threw `RateLimitReachedException`, which Spring treats as a server failure, so the flood of forged tokens got **500** instead of 401. `JwtDecoderConfig.rateLimitMeansNoMatchingKey` now turns it into "no matching key" → 401.
 
 Auth-server side (step 2 tests): no/wrong/unknown client credentials, admin can't get tokens, client can't rotate keys, invalid subjects (CR/LF, markup, too long, malformed JSON), plain-text secrets refused at startup, no private key fields in the JWKS.
+
+## Not production-ready: what would change
+
+| Area | Here | Production |
+|---|---|---|
+| Transport | plain HTTP | TLS everywhere: HTTP Basic and bearer tokens are only as safe as the connection |
+| Signing keys | in memory, lost on restart (earlier tokens become invalid) | keystore, KMS or HSM; private keys never in app memory if possible |
+| Rotation | manual admin call | scheduled; next key pre-published before it starts signing |
+| Revocation | none: a token is valid until `exp` (5 min) | short TTL plus a `jti` deny-list or token introspection (RFC 7662) |
+| Token endpoint abuse | no rate limit or lockout | rate limiting (Bucket4j or a gateway), alerting on failed client auth |
+| Client registry | two clients in `application.yml` | a real client store; standard `client_credentials` grant (RFC 6749 §4.4) |
+| Audit | rotation logged at INFO | structured, tamper-evident audit log |
