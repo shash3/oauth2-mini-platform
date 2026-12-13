@@ -28,8 +28,8 @@ public class SigningKeyConfig {
     }
 
     @Bean
-    SigningKeyManager signingKeyManager(RsaKeyFactory rsaKeyFactory) {
-        return new SigningKeyManager(rsaKeyFactory);
+    SigningKeyManager signingKeyManager(RsaKeyFactory rsaKeyFactory, SigningKeyProperties properties) {
+        return new SigningKeyManager(rsaKeyFactory, properties.retiredKeysToKeep());
     }
 
     /**

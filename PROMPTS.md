@@ -79,3 +79,11 @@ and what was reviewed or changed by hand.
 - Spring's `withJwkSetUri()` refetches on an unknown `kid` without rate limiting, so I used Nimbus `JWKSourceBuilder` directly to get caching *and* a rate limit.
 
 **Fixed after the first test run:** a test expected no `error_description` on a 403. Spring's `insufficient_scope` description is a fixed sentence that reveals nothing, so the test now checks the error code instead.
+
+## Step 5 – Key rotation
+
+**Generated:** `SigningKeyManager.rotate()` (synchronized; readers stay lock-free), `KeyRotation`, `retired-keys-to-keep` setting, `KeyRotationController` (`POST /admin/keys/rotate`, ADMIN only, audit log). Tests: manager retention rules, admin-only access, tokens before and after rotation both verifying against the JWKS, and on the resource server the full rotation sequence with an exact count of JWKS fetches.
+
+**Verified in the library source (step 4 claim):** Spring's `NimbusJwtDecoder.withJwkSetUri()` builds its key source with `JWKSourceBuilder...rateLimited(false)`. That confirms why the resource server builds its own `JWKSourceBuilder` with a rate limit.
+
+**Fixed after the first test run:** `JwtValidators.createAtJwtValidator().build()` refuses to build without an issuer check ("iss must be validated"). Good default; the test now sets issuer and audience.

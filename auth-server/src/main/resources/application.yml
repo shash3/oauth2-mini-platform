@@ -13,6 +13,8 @@ spring:
 auth:
   signing-keys:
     rsa-key-size: 2048
+    # Previous keys kept in the JWKS after a rotation, so their tokens stay valid until expiry.
+    retired-keys-to-keep: 1
 
   token:
     issuer: ${AUTH_ISSUER:http://localhost:9000}

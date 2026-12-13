@@ -59,6 +59,18 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello
 {"message":"Hello, Demo!"}
 ```
 
+## Rotate the signing key
+
+```bash
+curl -s -X POST -u admin:admin-secret http://localhost:9000/admin/keys/rotate
+```
+
+```json
+{"active_kid":"7_I-uZ…","previous_kid":"bQv5SY…","retired_kids":["bQv5SY…"],"removed_kids":[]}
+```
+
+Tokens issued before the rotation keep working (the previous key stays published). New tokens are signed with the new key, and the resource server accepts them **without a restart or config change**.
+
 ## Status
 
 - [x] Step 0 – Project setup
@@ -66,7 +78,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello
 - [x] Step 2 – Token endpoint
 - [x] Step 3 – JWKS endpoint
 - [x] Step 4 – Resource server validation and `/hello`
-- [ ] Step 5 – Key rotation
+- [x] Step 5 – Key rotation
 - [ ] Step 6 – Security tests
 - [ ] Step 7 – Postman collection and design notes
 
@@ -127,3 +139,21 @@ Error responses:
 - Bad token → `401`, `WWW-Authenticate: Bearer error="invalid_token"` and **nothing else**. Spring's default would add the reason (`Jwt expired at …`, `no matching key(s) found`), telling an attacker which check a forged token failed. The reason is logged server-side; the token never is.
 - Valid token, wrong scope → `403`, `error="insufficient_scope"`.
 - Tokens are only read from the `Authorization` header, never the query string (where they'd end up in access logs).
+
+### Key rotation (step 5)
+
+The brief asks for the resource server to verify tokens signed with a new key, **without** building full rotation into the auth server. So rotation is a manual admin action, not a scheduler:
+
+1. `POST /admin/keys/rotate` (role `ADMIN` only; the `CLIENT` role gets 403) generates a brand-new key and makes it active.
+2. The previous key is **retired**: it no longer signs, but stays in the JWKS so tokens it signed keep validating until they expire. `auth.signing-keys.retired-keys-to-keep` (default 1) sets how many stay; `0` drops them at once, which is what you'd do after a key compromise.
+3. The rotation is logged with the admin's name and the key ids (audit trail; no key material).
+4. On the resource server, the first token with the new `kid` misses the cache and triggers **one** JWKS refetch. After that the key is cached.
+
+`KeyRotationTest` (resource server) walks the whole sequence against a stand-in JWKS and counts the fetches:
+- old key only → new-key token refused
+- new key published → accepted after exactly one refetch, old tokens still accepted
+- old key removed → old tokens refused once the cache refreshes
+
+**Why a new key on demand instead of pre-publishing the next one?** Pre-publishing the next key (so resource servers already have it cached) is the smoother production practice. Here a fresh key is generated on purpose, so the resource server really has to handle a `kid` it has never seen, which is what the brief asks to demonstrate.
+
+**Cache trade-off:** a removed key stays trusted by the resource server until its cache refreshes (at most `jwks-cache-ttl`, 5 min, or sooner when an unknown `kid` forces a refetch). Lower TTL = faster revocation of a compromised key, more calls to the auth server.

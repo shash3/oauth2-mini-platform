@@ -25,7 +25,7 @@ class TokenServiceTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final SigningKeyManager keyManager =
-            new SigningKeyManager(new RsaKeyFactory(2048, new SecureRandom(), clock));
+            new SigningKeyManager(new RsaKeyFactory(2048, new SecureRandom(), clock), 1);
     private final JWKSource<SecurityContext> keySource =
             (selector, context) -> selector.select(new JWKSet(keyManager.activeKey()));
     private final TokenService service = new TokenService(
