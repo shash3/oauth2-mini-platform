@@ -9,3 +9,7 @@ server:
 spring:
   application:
     name: auth-server
+
+auth:
+  signing-keys:
+    rsa-key-size: 2048

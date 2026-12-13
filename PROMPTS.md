@@ -21,3 +21,26 @@ and what was reviewed or changed by hand.
 
 **Reviewed / changed by hand:**
 - _To fill in._
+
+## Step 1 – Signing keys
+
+**Tool:** Claude Code
+
+**Prompt (summary):** "Start Step 1": implement the auth server's signing keys.
+
+**Generated:**
+- `RsaKeyFactory`: RSA 2048 key pairs from the JDK `KeyPairGenerator` + `SecureRandom`, wrapped as JWKs with `kid` = RFC 7638 thumbprint, `use=sig`, `alg=RS256`.
+- `SigningKeyManager`: active key + retired keys in an immutable `KeyRing` behind an `AtomicReference`.
+- `SigningKeyConfig`: wires a `NimbusJwtEncoder` whose key source only offers the active key.
+- `SigningKeyProperties`: validated `@Min(2048)` key size.
+- Tests for key properties, no private fields in the published set, signatures verifying with the public key, and startup failing on a weak key size.
+
+**Design change from the initial plan:** the plan had two pre-generated keys (`key-1` active, `key-2` next). Instead, rotation (step 5) will create a brand-new key on demand. That way the resource server really has to handle a `kid` it has never seen, which is what the brief asks to demonstrate.
+
+**Fixed after the first test run (bugs in the generated tests):**
+- Properties passed with `SpringApplicationBuilder.properties()` are only defaults and were overridden by `application.yml`; switched to command-line args.
+- The `alg` header is an enum (`SignatureAlgorithm`), not a string.
+- A string check for `d=` also matched `kid=`; replaced it with a check on the serialized JSON keys.
+
+**Reviewed / changed by hand:**
+- _To fill in._
