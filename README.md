@@ -79,7 +79,7 @@ Tokens issued before the rotation keep working (the previous key stays published
 - [x] Step 3 – JWKS endpoint
 - [x] Step 4 – Resource server validation and `/hello`
 - [x] Step 5 – Key rotation
-- [ ] Step 6 – Security tests
+- [x] Step 6 – Security tests
 - [ ] Step 7 – Postman collection and design notes
 
 ## Tech stack
@@ -157,3 +157,30 @@ The brief asks for the resource server to verify tokens signed with a new key, *
 **Why a new key on demand instead of pre-publishing the next one?** Pre-publishing the next key (so resource servers already have it cached) is the smoother production practice. Here a fresh key is generated on purpose, so the resource server really has to handle a `kid` it has never seen, which is what the brief asks to demonstrate.
 
 **Cache trade-off:** a removed key stays trusted by the resource server until its cache refreshes (at most `jwks-cache-ttl`, 5 min, or sooner when an unknown `kid` forces a refetch). Lower TTL = faster revocation of a compromised key, more calls to the auth server.
+
+### Security tests (step 6)
+
+`AttackTokensTest` sends forged and invalid tokens to `/hello`. Every one must get the **same** bare `401 Bearer error="invalid_token"`:
+
+| Attack | Why it fails |
+|---|---|
+| `alg: none` (unsigned) | only RS256 is accepted |
+| HS256 signed with the public RSA key as HMAC secret (algorithm confusion) | algorithm pinned to RS256, never read from the token |
+| Signed by an attacker's key | key not in the trusted JWKS |
+| Attacker's key claiming the trusted `kid` | signature doesn't verify with the real key |
+| `jku` header pointing to the attacker's JWKS | header ignored; the test checks the attacker's server is **never called** |
+| Attacker's key embedded in a `jwk` header | header ignored |
+| Payload changed (`sub: admin`), original signature kept | signature no longer matches |
+| Right key, but RS512 | only RS256 is accepted |
+| Expired / not yet valid (beyond 30 s skew) | timestamp checks |
+| Other issuer / other audience | `iss` / `aud` checks |
+| Missing `exp`, `sub`, `jti` or `client_id` | RFC 9068 required claims |
+| `typ: JWT` (e.g. an ID token) or no `typ` | must be `at+jwt` |
+
+Also tested: a token expired 10 s ago is still accepted (within skew), and a rejected token **never appears in the logs**.
+
+`JwksRefetchRateLimitTest`: 50 tokens with made-up `kid`s cause **at most one** extra JWKS fetch, all get 401, and valid tokens keep working.
+
+**A real bug these tests caught:** when the refetch rate limit was hit, Nimbus threw `RateLimitReachedException`, which Spring treats as a server failure, so the flood of forged tokens got **500** instead of 401. `JwtDecoderConfig.rateLimitMeansNoMatchingKey` now turns it into "no matching key" → 401.
+
+Auth-server side (step 2 tests): no/wrong/unknown client credentials, admin can't get tokens, client can't rotate keys, invalid subjects (CR/LF, markup, too long, malformed JSON), plain-text secrets refused at startup, no private key fields in the JWKS.

@@ -2,8 +2,11 @@ package io.github.shash3.oauth2.resourceserver.security;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.jwk.source.RateLimitReachedException;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.DefaultResourceRetriever;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -18,6 +21,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 import java.net.MalformedURLException;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -38,6 +42,8 @@ import java.util.Objects;
  */
 @Configuration(proxyBeanMethods = false)
 public class JwtDecoderConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtDecoderConfig.class);
 
     /** Max JWKS response size: a few keys fit easily; a huge answer is refused. */
     private static final int JWKS_SIZE_LIMIT_BYTES = 50 * 1024;
@@ -62,10 +68,29 @@ public class JwtDecoderConfig {
         int timeoutMillis = Math.toIntExact(properties.jwksTimeout().toMillis());
         var retriever = new DefaultResourceRetriever(timeoutMillis, timeoutMillis, JWKS_SIZE_LIMIT_BYTES);
 
-        return JWKSourceBuilder.<SecurityContext>create(properties.jwkSetUri().toURL(), retriever)
+        JWKSource<SecurityContext> source = JWKSourceBuilder.<SecurityContext>create(properties.jwkSetUri().toURL(), retriever)
                 .cache(properties.jwksCacheTtl().toMillis(), JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
                 .rateLimited(properties.jwksMinRefreshInterval().toMillis())
                 .build();
+        return rateLimitMeansNoMatchingKey(source);
+    }
+
+    /**
+     * When the refetch rate limit is hit, Nimbus throws {@link RateLimitReachedException}.
+     * Spring would treat that as a server failure and answer 500, so a flood of tokens with
+     * made-up {@code kid}s would produce 500s. Here it counts as "no key matches this token",
+     * which gives the normal 401. A token whose key really is new is accepted once the
+     * interval has passed.
+     */
+    static JWKSource<SecurityContext> rateLimitMeansNoMatchingKey(JWKSource<SecurityContext> delegate) {
+        return (selector, context) -> {
+            try {
+                return delegate.get(selector, context);
+            } catch (RateLimitReachedException e) {
+                log.debug("JWKS refetch skipped: rate limit reached");
+                return List.of();
+            }
+        };
     }
 
     static OAuth2TokenValidator<Jwt> accessTokenValidator(JwtValidationProperties properties) {

@@ -87,3 +87,11 @@ and what was reviewed or changed by hand.
 **Verified in the library source (step 4 claim):** Spring's `NimbusJwtDecoder.withJwkSetUri()` builds its key source with `JWKSourceBuilder...rateLimited(false)`. That confirms why the resource server builds its own `JWKSourceBuilder` with a rate limit.
 
 **Fixed after the first test run:** `JwtValidators.createAtJwtValidator().build()` refuses to build without an issuer check ("iss must be validated"). Good default; the test now sets issuer and audience.
+
+## Step 6 – Security tests
+
+**Generated:** `AttackTokensTest` (21 cases: `alg: none`, HS256 algorithm confusion, untrusted key, trusted `kid` with untrusted key, `jku` injection with a check that the attacker's JWKS is never fetched, embedded `jwk`, tampered payload, RS512, expiry/nbf/skew, issuer, audience, required claims, `typ`, token never logged) and `JwksRefetchRateLimitTest` (flood of unknown `kid`s).
+
+**Real bug found by these tests (in the step 4 code):** with the rate limit reached, an unknown `kid` made Nimbus throw `RateLimitReachedException`; Spring maps that to `AuthenticationServiceException`, i.e. a **500**. Fixed with a small `JWKSource` wrapper that treats it as "no matching key" → 401.
+
+**Fixed in the generated test:** the "expired but within clock skew" token had `exp` before `iat`, which Spring rightly rejects ("expiresAt must be after issuedAt").
