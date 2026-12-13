@@ -1,0 +1,17 @@
+# Build output
+target/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Secrets: private keys and keystores must never be committed.
+*.p12
+*.pfx
+*.jks
+*.pem
+*.key
+.env
