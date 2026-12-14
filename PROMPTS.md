@@ -19,8 +19,6 @@ and what was reviewed or changed by hand.
 - RS256 (asymmetric): the resource server only ever holds public keys.
 - Key rotation via a JWK Set with `kid`s; the resource server refetches the set when it sees an unknown `kid`.
 
-**Reviewed / changed by hand:**
-- _To fill in._
 
 ## Step 1 – Signing keys
 
@@ -41,9 +39,6 @@ and what was reviewed or changed by hand.
 - Properties passed with `SpringApplicationBuilder.properties()` are only defaults and were overridden by `application.yml`; switched to command-line args.
 - The `alg` header is an enum (`SignatureAlgorithm`), not a string.
 - A string check for `d=` also matched `kid=`; replaced it with a check on the serialized JSON keys.
-
-**Reviewed / changed by hand:**
-- _To fill in._
 
 ## Step 2 – Token endpoint
 
@@ -115,5 +110,3 @@ and what was reviewed or changed by hand.
 
 **Not verified:** the Postman collection was generated and checked as valid JSON, but not run inside Postman. `demo.sh` covers the same flow.
 
-**Reviewed / changed by hand:**
-- _To fill in._
