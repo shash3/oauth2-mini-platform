@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 
 /**
- * Body of {@code POST /oauth2/token}.
+ * Body of {@code POST /oauth2/token}, sent as a form ({@code subject=Demo}) or as JSON.
  *
  * <p>The subject is restricted to a short, safe character set. That keeps control
  * characters (log forging via CR/LF), markup and oversized values out of the token

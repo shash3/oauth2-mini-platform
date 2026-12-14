@@ -66,6 +66,60 @@ class TokenEndpointTest {
     }
 
     @Test
+    void acceptsTheStandardFormEncodedRequest() throws Exception {
+        MvcResult result = mvc.perform(post("/oauth2/token")
+                        .with(httpBasic("demo-client", "demo-secret"))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .content("subject=Demo"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(jsonPath("$.token_type").value("Bearer"))
+                .andReturn();
+
+        String token = JsonPath.read(result.getResponse().getContentAsString(), "$.access_token");
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(keyManager.activeKey().toRSAPublicKey()).build();
+        decoder.setJwtValidator(JwtValidators.createAtJwtValidator()
+                .issuer("http://localhost:9000")
+                .audience("hello-api")
+                .clientId("demo-client")
+                .build());
+        assertThat(decoder.decode(token).getSubject()).isEqualTo("Demo");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "",
+            "subject=",
+            "subject=%20%20%20",
+            "subject=Demo%0D%0AINFO+forged+log+line",
+            "subject=%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+            "subject=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "subject=Demo&subject=Other"
+    })
+    void rejectsInvalidFormSubjectsWithAGenericError(String body) throws Exception {
+        mvc.perform(post("/oauth2/token")
+                        .with(httpBasic("demo-client", "demo-secret"))
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.error").value("invalid_request"))
+                .andExpect(jsonPath("$.error_description").value(OAuthErrorHandler.INVALID_SUBJECT))
+                .andExpect(content().string(not(containsString("Exception"))))
+                .andExpect(content().string(not(containsString("<script>"))));
+    }
+
+    @Test
+    void rejectsAnUnsupportedContentType() throws Exception {
+        mvc.perform(post("/oauth2/token")
+                        .with(httpBasic("demo-client", "demo-secret"))
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("subject=Demo"))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
     void rejectsRequestsWithoutClientCredentials() throws Exception {
         mvc.perform(post("/oauth2/token")
                         .contentType(MediaType.APPLICATION_JSON)

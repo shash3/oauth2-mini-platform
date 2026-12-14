@@ -62,7 +62,16 @@ and what was reviewed or changed by hand.
 - The startup check test ran without a web server, so the security config couldn't load.
 
 **Reviewed / changed by hand:**
-- _To fill in._
+- **Token request format (my change).** Reviewing the generated endpoint, I noticed it only accepted a JSON body.
+  RFC 6749 §3.2 says clients send token requests as `application/x-www-form-urlencoded`, so I had Claude Code switch
+  it to that standard format: `POST /oauth2/token` now takes `subject=Demo` as a form, still accepts the JSON body for convenience, and
+  answers `415` to anything else. Both go through the same `TokenRequest` validation and the same generic
+  `invalid_request` error.
+  - Tests added: a form request gets a valid token; bad form subjects (empty, blank, CR/LF, markup, too long,
+    sent twice) get the same 400; another content type gets 415.
+  - The new test first failed for the same reason as the original one above: it decoded the token with the default
+    validator, which expects `typ: JWT`. Fixed by using `createAtJwtValidator()`, like the existing test.
+  - `demo.sh` and the README examples now use the form format.
 
 ## Step 3 – JWKS endpoint
 

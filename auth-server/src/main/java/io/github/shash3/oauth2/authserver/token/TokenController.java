@@ -6,6 +6,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,11 +24,28 @@ public class TokenController {
         this.tokenService = tokenService;
     }
 
+    /**
+     * Standard form: RFC 6749 (section 3.2) has clients send token requests as
+     * {@code application/x-www-form-urlencoded}, e.g. {@code subject=Demo}.
+     */
+    @PostMapping(path = "/oauth2/token",
+            consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TokenResponse> issueTokenFromForm(@Valid @ModelAttribute TokenRequest request,
+                                                            Authentication client) {
+        return issue(request, client);
+    }
+
+    /** Same request as a JSON body ({@code {"subject":"Demo"}}), kept for convenience. */
     @PostMapping(path = "/oauth2/token",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<TokenResponse> issueToken(@Valid @RequestBody TokenRequest request,
-                                                    Authentication client) {
+    public ResponseEntity<TokenResponse> issueTokenFromJson(@Valid @RequestBody TokenRequest request,
+                                                            Authentication client) {
+        return issue(request, client);
+    }
+
+    private ResponseEntity<TokenResponse> issue(TokenRequest request, Authentication client) {
         IssuedToken token = tokenService.issue(request.subject(), client.getName());
 
         // RFC 6749 5.1: responses carrying tokens must not be cached by browsers or proxies.

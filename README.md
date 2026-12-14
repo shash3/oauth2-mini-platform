@@ -65,7 +65,7 @@ Local demo only. The config stores **BCrypt hashes**, never these plain-text val
 
 | Server | Method & path | Auth | Purpose |
 |---|---|---|---|
-| auth | `POST /oauth2/token` | HTTP Basic, role `CLIENT` | Body `{"subject":"Demo"}` → `{"access_token","token_type":"Bearer","expires_in":300,"scope":"hello.read"}` |
+| auth | `POST /oauth2/token` | HTTP Basic, role `CLIENT` | Form `subject=Demo` (standard) or JSON `{"subject":"Demo"}` → `{"access_token","token_type":"Bearer","expires_in":300,"scope":"hello.read"}` |
 | auth | `GET /.well-known/jwks.json` | public | Public signing keys (JWK Set) |
 | auth | `POST /admin/keys/rotate` | HTTP Basic, role `ADMIN` | New active key; previous one retired but still published |
 | resource | `GET /hello` | Bearer token with scope `hello.read` | `{"message":"Hello, <sub>!"}` |
@@ -73,8 +73,8 @@ Local demo only. The config stores **BCrypt hashes**, never these plain-text val
 Everything else is denied on both servers.
 
 ```bash
-TOKEN=$(curl -s -u demo-client:demo-secret -H 'Content-Type: application/json' \
-  -d '{"subject":"Demo"}' http://localhost:9000/oauth2/token | jq -r .access_token)
+TOKEN=$(curl -s -u demo-client:demo-secret -d subject=Demo \
+  http://localhost:9000/oauth2/token | jq -r .access_token)
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/hello        # {"message":"Hello, Demo!"}
 curl -s -X POST -u admin:admin-secret http://localhost:9000/admin/keys/rotate | jq
 ```
@@ -119,7 +119,7 @@ PROMPTS.md                      how AI was used: prompts, decisions, what was fi
 
 ### Token endpoint (step 2)
 
-- `POST /oauth2/token` with a JSON body `{"subject": "..."}`. The caller is an **OAuth client authenticated with HTTP Basic**; without that, anyone could mint a token for any subject.
+- `POST /oauth2/token` with a form body `subject=...` (`application/x-www-form-urlencoded`, the format RFC 6749 §3.2 specifies for token requests). A JSON body `{"subject": "..."}` is also accepted; any other content type gets `415`. Both formats go through the same validation. The caller is an **OAuth client authenticated with HTTP Basic**; without that, anyone could mint a token for any subject.
 - Client secrets are stored as **BCrypt** hashes (cost 12). Startup fails if a secret is not a `{bcrypt}` hash, so plain text can't slip into the config. Unknown clients go through the same password check as known ones, so response timing doesn't reveal which client ids exist.
 - `admin` has only the `ADMIN` role and **cannot** request tokens: least privilege.
 - The token follows **RFC 9068** (JWT access tokens): header `typ: at+jwt`, claims `iss`, `sub`, `aud`, `iat`, `nbf`, `exp` (5 min), `jti` (random UUID), `client_id`, `scope`.

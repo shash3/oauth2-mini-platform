@@ -28,8 +28,8 @@ jwt_header() {
 }
 
 get_token() {
-  curl -sf -u "$CLIENT" -H 'Content-Type: application/json' \
-    -d "{\"subject\":\"$1\"}" "$AUTH_URL/oauth2/token" | jq -r .access_token
+  # Form-encoded, as RFC 6749 specifies for token requests (curl -d sets the content type).
+  curl -sf -u "$CLIENT" --data-urlencode "subject=$1" "$AUTH_URL/oauth2/token" | jq -r .access_token
 }
 
 # expect_hello <expected status> <description> [token]
